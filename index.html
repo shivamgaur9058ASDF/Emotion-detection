@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Face Emotion Detector</title>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@600;800&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --surface2: #1c1c27;
+    --border: rgba(255,255,255,0.08);
+    --accent: #00e5a0;
+    --accent2: #7b5cf5;
+    --text: #f0f0f8;
+    --muted: rgba(240,240,248,0.45);
+    --danger: #ff4d6a;
+    --warn: #ffb830;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem 3rem;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,160,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,160,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 780px;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+
+  .brand h1 {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: clamp(1.6rem, 4vw, 2.4rem);
+    letter-spacing: -0.02em;
+    line-height: 1;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .brand p {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #555;
+    flex-shrink: 0;
+  }
+  .dot.active { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: blink 1.6s infinite; }
+  .dot.error { background: var(--danger); }
+  .dot.loading { background: var(--warn); animation: blink 0.8s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Main layout */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 220px;
+    gap: 16px;
+  }
+
+  @media (max-width: 640px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Video panel */
+  .video-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .video-wrap {
+    position: relative;
+    width: 100%;
+    background: #000;
+    min-height: 300px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  video {
+    width: 100%;
+    display: block;
+    transform: scaleX(-1);
+  }
+
+  canvas#overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    transform: scaleX(-1);
+  }
+
+  /* Placeholder */
+  .placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 3rem 1rem;
+    color: var(--muted);
+  }
+
+  .cam-ring {
+    width: 72px; height: 72px;
+    border-radius: 50%;
+    border: 2px dashed rgba(255,255,255,0.12);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px;
+    animation: spin 12s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .placeholder span { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+  /* Emotion overlay badge */
+  .emo-badge {
+    position: absolute;
+    bottom: 12px; left: 12px;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    background: rgba(10,10,15,0.82);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    padding: 8px 14px;
+    backdrop-filter: blur(10px);
+  }
+
+  .emo-icon { font-size: 24px; line-height: 1; }
+
+  .emo-info .emo-name {
+    font-family: 'Syne', sans-serif;
+    font-weight: 600;
+    font-size: 15px;
+    text-transform: capitalize;
+    color: var(--accent);
+  }
+
+  .emo-info .emo-conf {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 10px;
+    padding: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .btn {
+    flex: 1;
+    padding: 9px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, transform 0.1s;
+  }
+
+  .btn:hover:not(:disabled) { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.18); }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.3; cursor: default; }
+
+  .btn.primary {
+    background: linear-gradient(135deg, rgba(0,229,160,0.15), rgba(123,92,245,0.15));
+    border-color: rgba(0,229,160,0.3);
+    color: var(--accent);
+  }
+  .btn.primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(0,229,160,0.25), rgba(123,92,245,0.25));
+  }
+
+  /* Side panel */
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .panel-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+  }
+
+  .panel-title {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* Emotion bars */
+  .emo-bars { display: flex; flex-direction: column; gap: 8px; }
+
+  .bar-row { display: flex; flex-direction: column; gap: 4px; }
+
+  .bar-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .bar-name {
+    font-size: 11px;
+    text-transform: capitalize;
+    color: var(--muted);
+  }
+
+  .bar-val {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text);
+    transition: color 0.3s;
+  }
+
+  .bar-track {
+    height: 4px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    width: 0%;
+    transition: width 0.35s cubic-bezier(0.4,0,0.2,1);
+  }
+
+  /* Stats card */
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .stat-box {
+    background: var(--surface2);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .stat-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .stat-val { font-family: 'Syne', sans-serif; font-size: 18px; font-weight: 800; color: var(--text); }
+
+  /* Error */
+  .error-msg {
+    display: none;
+    background: rgba(255,77,106,0.1);
+    border: 1px solid rgba(255,77,106,0.3);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--danger);
+    margin-top: 12px;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="brand">
+      <h1>EmoScan</h1>
+      <p>Real-time face emotion detector</p>
+    </div>
+    <div class="status-pill">
+      <div class="dot" id="dot"></div>
+      <span id="statusText">Initialising</span>
+    </div>
+  </header>
+
+  <div class="main-grid">
+    <!-- Video -->
+    <div class="video-panel">
+      <div class="video-wrap" id="videoWrap">
+        <div class="placeholder" id="placeholder">
+          <div class="cam-ring">📷</div>
+          <span>Camera inactive</span>
+        </div>
+        <video id="video" autoplay muted playsinline style="display:none;"></video>
+        <canvas id="overlay"></canvas>
+        <div class="emo-badge" id="emoBadge">
+          <div class="emo-icon" id="emoIcon"></div>
+          <div class="emo-info">
+            <div class="emo-name" id="emoName">detecting...</div>
+            <div class="emo-conf" id="emoConf"></div>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn primary" id="startBtn">▶ Start camera</button>
+        <button class="btn" id="stopBtn" disabled>■ Stop</button>
+      </div>
+    </div>
+
+    <!-- Side -->
+    <div class="side-panel">
+      <!-- Stats -->
+      <div class="panel-card">
+        <div class="panel-title">Session stats</div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <span class="stat-label">Faces</span>
+            <span class="stat-val" id="statFaces">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Frames</span>
+            <span class="stat-val" id="statFrames">0</span>
+          </div>
+          <div class="stat-box" style="grid-column:1/-1;">
+            <span class="stat-label">Top emotion</span>
+            <span class="stat-val" id="statTop" style="font-size:14px;">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Emotion bars -->
+      <div class="panel-card">
+        <div class="panel-title">Expression scores</div>
+        <div class="emo-bars" id="emoBars"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="error-msg" id="errorMsg"></div>
+</div>
+
+<script>
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+
+const EMOTIONS = ['happy','neutral','surprised','sad','angry','fearful','disgusted'];
+const EMOJI = { happy:'😄', neutral:'😐', surprised:'😲', sad:'😢', angry:'😠', fearful:'😨', disgusted:'🤢' };
+const COLORS = {
+  happy: '#00e5a0',
+  neutral: '#7b8fa1',
+  surprised: '#ffb830',
+  sad: '#60a5fa',
+  angry: '#ff4d6a',
+  fearful: '#c084fc',
+  disgusted: '#4ade80'
+};
+
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const ctx = overlay.getContext('2d');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const dot = document.getElementById('dot');
+const statusText = document.getElementById('statusText');
+const placeholder = document.getElementById('placeholder');
+const emoBadge = document.getElementById('emoBadge');
+const emoIcon = document.getElementById('emoIcon');
+const emoName = document.getElementById('emoName');
+const emoConf = document.getElementById('emoConf');
+const emoBarsEl = document.getElementById('emoBars');
+const errorMsg = document.getElementById('errorMsg');
+const statFaces = document.getElementById('statFaces');
+const statFrames = document.getElementById('statFrames');
+const statTop = document.getElementById('statTop');
+
+let stream = null, timer = null, modelsLoaded = false, detecting = false;
+let frameCount = 0, faceCount = 0;
+let emotionTally = {};
+EMOTIONS.forEach(e => emotionTally[e] = 0);
+
+function setStatus(msg, state) {
+  statusText.textContent = msg;
+  dot.className = 'dot' + (state ? ' ' + state : '');
+}
+
+function showError(msg) {
+  errorMsg.textContent = msg;
+  errorMsg.style.display = 'block';
+}
+
+function buildBars() {
+  emoBarsEl.innerHTML = '';
+  EMOTIONS.forEach(em => {
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+    row.innerHTML = `
+      <div class="bar-meta">
+        <span class="bar-name">${em}</span>
+        <span class="bar-val" id="val-${em}">0%</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill" id="bar-${em}" style="background:${COLORS[em]};width:0%"></div>
+      </div>`;
+    emoBarsEl.appendChild(row);
+  });
+}
+
+function updateBars(expressions) {
+  EMOTIONS.forEach(em => {
+    const pct = Math.round((expressions[em] || 0) * 100);
+    const b = document.getElementById('bar-' + em);
+    const v = document.getElementById('val-' + em);
+    if (b) b.style.width = pct + '%';
+    if (v) v.textContent = pct + '%';
+  });
+}
+
+function zeroBars() {
+  EMOTIONS.forEach(em => {
+    const b = document.getElementById('bar-' + em);
+    const v = document.getElementById('val-' + em);
+    if (b) b.style.width = '0%';
+    if (v) v.textContent = '0%';
+  });
+}
+
+function drawBox(box) {
+  const sx = overlay.width / video.videoWidth;
+  const sy = overlay.height / video.videoHeight;
+  const x = box.x * sx, y = box.y * sy;
+  const w = box.width * sx, h = box.height * sy;
+
+  ctx.strokeStyle = '#00e5a0';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#00e5a0';
+  ctx.shadowBlur = 8;
+  ctx.strokeRect(x, y, w, h);
+  ctx.shadowBlur = 0;
+
+  // Corner accents
+  const c = 14;
+  ctx.strokeStyle = '#00e5a0';
+  ctx.lineWidth = 3;
+  [[x,y],[x+w,y],[x,y+h],[x+w,y+h]].forEach(([px,py]) => {
+    const dx = px === x ? 1 : -1;
+    const dy = py === y ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(px, py + dy*c);
+    ctx.lineTo(px, py);
+    ctx.lineTo(px + dx*c, py);
+    ctx.stroke();
+  });
+}
+
+async function loadModels() {
+  setStatus('Loading models...', 'loading');
+  try {
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+    modelsLoaded = true;
+    setStatus('Ready', '');
+  } catch(e) {
+    showError('Could not load AI models. Check your internet connection.');
+    setStatus('Error', 'error');
+  }
+}
+
+function resizeOverlay() {
+  overlay.width = video.videoWidth;
+  overlay.height = video.videoHeight;
+}
+
+async function detect() {
+  if (!modelsLoaded || !stream || detecting) return;
+  detecting = true;
+  frameCount++;
+  statFrames.textContent = frameCount;
+
+  try {
+    const result = await faceapi
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 }))
+      .withFaceExpressions();
+
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    if (result) {
+      faceCount++;
+      statFaces.textContent = faceCount;
+
+      drawBox(result.detection.box);
+
+      const sorted = result.expressions.asSortedArray();
+      const dom = sorted[0];
+      emotionTally[dom.expression] = (emotionTally[dom.expression] || 0) + 1;
+
+      const topEmo = Object.entries(emotionTally).sort((a,b) => b[1]-a[1])[0][0];
+      statTop.textContent = EMOJI[topEmo] + ' ' + topEmo;
+
+      emoBadge.style.display = 'flex';
+      emoIcon.textContent = EMOJI[dom.expression] || '😐';
+      emoName.textContent = dom.expression;
+      emoConf.textContent = Math.round(dom.probability * 100) + '% confidence';
+
+      updateBars(result.expressions);
+    } else {
+      emoBadge.style.display = 'none';
+      zeroBars();
+    }
+  } catch(e) {}
+
+  detecting = false;
+  timer = setTimeout(detect, 220);
+}
+
+startBtn.addEventListener('click', async () => {
+  errorMsg.style.display = 'none';
+  startBtn.disabled = true;
+  setStatus('Requesting camera...', 'loading');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+    video.srcObject = stream;
+    await new Promise(r => { video.onloadedmetadata = r; });
+    await video.play();
+    placeholder.style.display = 'none';
+    video.style.display = 'block';
+    resizeOverlay();
+    stopBtn.disabled = false;
+    setStatus('Detecting', 'active');
+    buildBars();
+    if (!modelsLoaded) await loadModels();
+    if (modelsLoaded) detect();
+    else showError('Models failed. Cannot detect.');
+  } catch(e) {
+    showError('Camera access denied. Please allow camera permission and try again.');
+    setStatus('Error', 'error');
+    startBtn.disabled = false;
+  }
+});
+
+stopBtn.addEventListener('click', () => {
+  clearTimeout(timer);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  video.srcObject = null;
+  video.style.display = 'none';
+  placeholder.style.display = 'flex';
+  emoBadge.style.display = 'none';
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  setStatus('Stopped', '');
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+});
+
+loadModels();
+</script>
+</body>
+</html>
